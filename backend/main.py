@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 import socketio
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from jose import JWTError
@@ -161,7 +161,7 @@ cors_kwargs = {
     "allow_methods": ["*"],
     "allow_headers": ["*"],
 }
-cors_kwargs["allow_origin_regex"] = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.vercel\.app$"
+cors_kwargs["allow_origin_regex"] = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.vercel\.app$|^https://.*\.onrender\.com$"
 
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
@@ -217,13 +217,20 @@ app.include_router(system.router, prefix="/api/system", tags=["System Status"])
 
 @app.get("/", tags=["System"])
 @app.head("/", tags=["System"])
-async def root():
+async def root(request: Request):
+    accept = request.headers.get("accept", "").lower()
+    if request.method == "GET" and "text/html" in accept and not request.query_params.get("raw"):
+        return RedirectResponse(
+            url="https://braintumordetection-ten.vercel.app",
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        )
     return {
         "status": "online",
         "service": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "docs": "/docs",
         "health": "/health",
+        "frontend": "https://braintumordetection-ten.vercel.app",
     }
 
 

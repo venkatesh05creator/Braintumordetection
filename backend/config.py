@@ -90,7 +90,7 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             v = v.strip()
             if not v:
-                return ["http://localhost:5173", "https://braintumordetection-ten.vercel.app"]
+                return ["http://localhost:5173", "https://braintumordetection-ten.vercel.app", "https://braintumordetection-ttb6.onrender.com"]
             if v.startswith("[") and v.endswith("]"):
                 import json
                 try:

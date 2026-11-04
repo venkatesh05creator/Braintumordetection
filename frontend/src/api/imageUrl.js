@@ -1,12 +1,14 @@
 // Shared helper for resolving backend API base URL and image URLs.
 //
-// In same-domain deployments (e.g. FastAPI serving frontend, reverse proxy, or Vite proxy),
-// API_BASE_URL defaults to the relative path '/api'. This prevents requests from targeting
-// the visitor's own localhost:8000.
-//
-// If VITE_API_BASE_URL is explicitly set (for cross-domain deployments), it is prepended.
+// In development (localhost), API_BASE_URL defaults to relative '/api' which Vite proxies to localhost:8000.
+// In production (Vercel), it defaults to the live Render backend if VITE_API_BASE_URL is not explicitly set.
 
-export const BACKEND_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const isDev = import.meta.env.DEV;
+
+export const BACKEND_ORIGIN = (
+  import.meta.env.VITE_API_BASE_URL ||
+  (isDev ? '' : 'https://braintumordetection-ttb6.onrender.com')
+).replace(/\/+$/, '');
 
 export const API_BASE_URL = BACKEND_ORIGIN ? `${BACKEND_ORIGIN}/api` : '/api';
 
