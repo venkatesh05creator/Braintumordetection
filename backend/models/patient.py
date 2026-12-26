@@ -56,6 +56,10 @@ class Patient(Base):
         Enum(RiskLevel), default=RiskLevel.UNKNOWN, nullable=False
     )
     clinical_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    allergies: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    current_medications: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    past_medical_history: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    family_history: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

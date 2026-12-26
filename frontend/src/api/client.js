@@ -125,14 +125,23 @@ export const patientsAPI = {
   list: () => apiClient.get('/patients/'),
   listDirectory: () => apiClient.get('/patients/directory'),
   get: (patientId) => apiClient.get(`/patients/${patientId}`),
+  getHistory: (patientId) => apiClient.get(`/patients/${patientId}/history`),
   update: (patientId, data) => apiClient.patch(`/patients/${patientId}`, data),
   listDoctors: () => apiClient.get('/patients/doctors'),
-  sendRequest: (doctorId) => apiClient.post(`/patients/connections/request?doctor_id=${doctorId}`),
+  sendRequest: (doctorIdOrPayload) => {
+    if (typeof doctorIdOrPayload === 'object' && doctorIdOrPayload !== null) {
+      return apiClient.post('/patients/connections/request', doctorIdOrPayload);
+    }
+    return apiClient.post(`/patients/connections/request?doctor_id=${doctorIdOrPayload}`);
+  },
   getIncomingRequests: () => apiClient.get('/patients/connections/incoming'),
   respondToRequest: (requestId, status) => apiClient.post(`/patients/connections/requests/${requestId}/respond`, { status }),
   invitePatient: (email) => apiClient.post('/patients/connections/invite', { email }),
   getPendingInvitations: () => apiClient.get('/patients/connections/pending'),
   respondToInvitation: (requestId, status) => apiClient.post(`/patients/connections/pending/${requestId}/respond`, { status }),
+  getSentRequests: () => apiClient.get('/patients/connections/sent'),
+  cancelRequest: (requestId) => apiClient.delete(`/patients/connections/${requestId}`),
+  disconnect: (patientId) => apiClient.post('/patients/connections/disconnect', patientId ? { patient_id: patientId } : {}),
 };
 
 export const symptomsAPI = {

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Activity, LineChart, Brain,
-  Search, Plus, AlertTriangle,
+  Search, Plus, AlertTriangle, History,
   Download, MoreHorizontal, Upload, FileText, Check, Loader2, GitCompare, X, LineChart as LineChartIcon
 } from 'lucide-react';
 import { patientsAPI, scansAPI, symptomsAPI, reportsAPI, saveBlob } from '../../api/client';
@@ -14,6 +14,7 @@ import {
 import EnsembleResultPanel from '../../components/EnsembleResultPanel';
 import OverviewTab from '../../components/doctor/OverviewTab';
 import CompareMode from '../../components/doctor/CompareMode';
+import PatientHistoryPanel from '../../components/PatientHistoryPanel';
 
 import { burdenOf, fmtBurden, fmtPct, fmtSigned, fmtVol, riskBadge } from '../../components/doctor/formatters';
 
@@ -85,6 +86,14 @@ export default function DoctorDashboard() {
   };
 
   const queryPatientId = searchParams.get('patientId');
+  const queryTab = searchParams.get('tab');
+
+  useEffect(() => {
+    const allowedTabs = ['overview', 'mri-viewer', 'ai-analysis', 'growth-timeline', 'clinical-notes', 'history'];
+    if (queryTab && allowedTabs.includes(queryTab)) {
+      setActiveTab(queryTab);
+    }
+  }, [queryTab]);
 
   useEffect(() => {
     patientsAPI.list().then(res => { setPatients(res.data); setLoading(false); }).catch(() => setLoading(false));
@@ -277,7 +286,8 @@ export default function DoctorDashboard() {
                 { id: 'mri-viewer', label: 'MRI Viewer', icon: <Activity size={13} /> },
                 { id: 'ai-analysis', label: 'AI Analysis', icon: <Brain size={13} /> },
                 { id: 'growth-timeline', label: 'Timeline', icon: <LineChart size={13} /> },
-                { id: 'clinical-notes', label: 'Notes', icon: <FileText size={13} /> }
+                { id: 'clinical-notes', label: 'Notes', icon: <FileText size={13} /> },
+                { id: 'history', label: 'History & Records', icon: <History size={13} /> }
               ].map(tab => (
                 <button key={tab.id} onClick={() => setActiveTab(tab.id)}
                   style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '0.4rem 0.85rem', borderRadius: 8,
@@ -468,6 +478,23 @@ export default function DoctorDashboard() {
                 {notesMessage && <div className={`alert alert-${notesMessage.type === 'success' ? 'success' : 'error'}`} style={{ marginBottom: '1rem' }}>{notesMessage.text}</div>}
                 <button onClick={handleNotesSave} className="btn btn-primary" disabled={notesSaving}>{notesSaving ? 'Saving Notes...' : 'Save Clinical Notes'}</button>
               </div>
+            )}
+
+            {activeTab === 'history' && selectedPatient && (
+              <PatientHistoryPanel
+                patientId={selectedPatient.id}
+                onJumpToScan={(scanId) => {
+                  const found = scans.find((s) => s.scan_id === scanId || s.id === scanId);
+                  if (found) setSelectedScan(found);
+                  setActiveTab('mri-viewer');
+                }}
+                onPatientUpdated={(updated) => {
+                  setPatients((prev) =>
+                    prev.map((p) => (p.id === selectedPatient.id ? { ...p, ...updated } : p))
+                  );
+                  setSelectedPatient((prev) => (prev ? { ...prev, ...updated } : prev));
+                }}
+              />
             )}
           </div>
         </div>

@@ -21,6 +21,7 @@ const patientNav = [
   { to: '/patient/reports', icon: <FileText size={17} />, label: 'My Reports' },
   { to: '/patient/symptoms', icon: <Activity size={17} />, label: 'Symptom Tracker' },
   { to: '/patient/appointments', icon: <Calendar size={17} />, label: 'Appointments' },
+  { to: '/patient/doctors', icon: <Users size={17} />, label: 'Care Team' },
   { to: '/patient/chatbot', icon: <Brain size={17} />, label: 'AI Assistant' },
   { to: '/patient/messages', icon: <MessageSquare size={17} />, label: 'Clinical Chat' },
 ];
@@ -42,12 +43,16 @@ export default function Sidebar() {
   const navigate = useNavigate();
   const { unreadCount, fetchUnread } = useAlertsStore();
   const [patientCount, setPatientCount] = useState(0);
+  const [pendingConnCount, setPendingConnCount] = useState(0);
   const [aiStatus, setAiStatus] = useState(null);
 
   useEffect(() => {
     if (user?.role === 'doctor') {
       patientsAPI.list().then(res => setPatientCount(res.data.length)).catch(() => {});
+      patientsAPI.getIncomingRequests().then(res => setPendingConnCount((res.data || []).length)).catch(() => {});
       fetchUnread();
+    } else if (user?.role === 'patient') {
+      patientsAPI.getPendingInvitations().then(res => setPendingConnCount((res.data || []).length)).catch(() => {});
     }
   }, [user]);
 
@@ -121,8 +126,11 @@ export default function Sidebar() {
           >
             <span className="nav-icon">{item.icon}</span>
             {item.label}
-            {item.label === 'Patients' && patientCount > 0 && (
-              <span className="sidebar-badge">{patientCount}</span>
+            {item.label === 'Patients' && (patientCount > 0 || pendingConnCount > 0) && (
+              <span className="sidebar-badge">{pendingConnCount > 0 ? pendingConnCount : patientCount}</span>
+            )}
+            {item.label === 'Care Team' && pendingConnCount > 0 && (
+              <span className="sidebar-badge">{pendingConnCount}</span>
             )}
           </NavLink>
         ))}

@@ -165,3 +165,28 @@ async def init_db() -> None:
                 await conn.execute(text("ALTER TABLE messages ADD COLUMN image_url VARCHAR(1024)"))
             except Exception:
                 pass
+
+            # Structured medical history columns on patients table
+            for col in [
+                "allergies TEXT",
+                "current_medications TEXT",
+                "past_medical_history TEXT",
+                "family_history TEXT",
+            ]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE patients ADD COLUMN {col}"))
+                except Exception:
+                    pass
+    else:
+        # Safe additive migrations for PostgreSQL / Supabase
+        async with engine.begin() as conn:
+            for col in [
+                "allergies TEXT",
+                "current_medications TEXT",
+                "past_medical_history TEXT",
+                "family_history TEXT",
+            ]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE patients ADD COLUMN IF NOT EXISTS {col}"))
+                except Exception:
+                    pass
