@@ -146,6 +146,7 @@ export const patientsAPI = {
 
 export const symptomsAPI = {
   create: (data) => apiClient.post('/symptoms/', data),
+  update: (logId, data) => apiClient.patch(`/symptoms/${logId}`, data),
   getHistory: (patientId, days = 14) =>
     apiClient.get(`/symptoms/patient/${patientId}?days=${days}`),
 };

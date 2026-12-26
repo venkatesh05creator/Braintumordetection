@@ -11,6 +11,20 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
 
+# Canonical clinical weights (total = 9.6) used for composite 0-100 severity index.
+# Seizures and motor weakness carry higher weight as markers of acute neurological compromise.
+SYMPTOM_WEIGHTS: dict[str, float] = {
+    "headache": 1.0,
+    "seizures": 2.0,
+    "vision_changes": 1.5,
+    "nausea": 0.8,
+    "motor_weakness": 2.0,
+    "cognitive_changes": 1.5,
+    "fatigue": 0.8,
+}
+TOTAL_SYMPTOM_WEIGHT: float = round(sum(SYMPTOM_WEIGHTS.values()), 4)  # 9.6
+
+
 class SymptomLog(Base):
     __tablename__ = "symptom_logs"
 
@@ -58,30 +72,23 @@ class SymptomLog(Base):
     @property
     def computed_severity(self) -> float:
         """
-        Weighted severity score (0–100).
-        Seizures and motor weakness carry higher weight as they indicate
-        more severe neurological compromise.
+        Weighted severity score (0-100).
+        Formula: sum(value * weight) / (TOTAL_SYMPTOM_WEIGHT * 10) * 100
         """
-        weights = {
-            "headache": 1.0,
-            "seizures": 2.0,
-            "vision_changes": 1.5,
-            "nausea": 0.8,
-            "motor_weakness": 2.0,
-            "cognitive_changes": 1.5,
-            "fatigue": 0.8,
+        raw = sum(getattr(self, key, 0) * weight for key, weight in SYMPTOM_WEIGHTS.items())
+        return round((raw / (TOTAL_SYMPTOM_WEIGHT * 10)) * 100, 2)
+
+    def contribution_breakdown(self) -> dict[str, float]:
+        """Return each symptom's percentage-point contribution to severity_score."""
+        denom = TOTAL_SYMPTOM_WEIGHT * 10
+        return {
+            key: round((getattr(self, key, 0) * weight / denom) * 100, 2)
+            for key, weight in SYMPTOM_WEIGHTS.items()
         }
-        total_weight = sum(weights.values())  # 10.6
-        raw = (
-            self.headache * weights["headache"]
-            + self.seizures * weights["seizures"]
-            + self.vision_changes * weights["vision_changes"]
-            + self.nausea * weights["nausea"]
-            + self.motor_weakness * weights["motor_weakness"]
-            + self.cognitive_changes * weights["cognitive_changes"]
-            + self.fatigue * weights["fatigue"]
-        )
-        return round((raw / (total_weight * 10)) * 100, 2)
+
+    def has_acute_flag(self) -> bool:
+        """True if any high-weight neurological symptom (seizures or motor weakness) is >= 7/10."""
+        return (self.seizures or 0) >= 7 or (self.motor_weakness or 0) >= 7
 
     def __repr__(self) -> str:
         return f"<SymptomLog id={self.id} patient={self.patient_id} date={self.log_date} score={self.severity_score}>"

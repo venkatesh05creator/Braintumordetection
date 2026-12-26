@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from models import Patient, SymptomLog, User
+from models.symptom_log import SYMPTOM_WEIGHTS, TOTAL_SYMPTOM_WEIGHT
 from utils.auth_deps import get_current_user
 from utils.monitoring import check_symptom_escalation
 
@@ -27,6 +28,37 @@ class SymptomLogCreate(BaseModel):
     cognitive_changes: int = Field(0, ge=0, le=10)
     fatigue: int = Field(0, ge=0, le=10)
     patient_notes: Optional[str] = Field(None, max_length=2000)
+
+
+class SymptomLogUpdate(BaseModel):
+    headache: Optional[int] = Field(None, ge=0, le=10)
+    seizures: Optional[int] = Field(None, ge=0, le=10)
+    vision_changes: Optional[int] = Field(None, ge=0, le=10)
+    nausea: Optional[int] = Field(None, ge=0, le=10)
+    motor_weakness: Optional[int] = Field(None, ge=0, le=10)
+    cognitive_changes: Optional[int] = Field(None, ge=0, le=10)
+    fatigue: Optional[int] = Field(None, ge=0, le=10)
+    patient_notes: Optional[str] = Field(None, max_length=2000)
+
+
+def _serialize_log(log: SymptomLog) -> dict:
+    return {
+        "id": log.id,
+        "log_date": log.log_date.isoformat(),
+        "headache": log.headache,
+        "seizures": log.seizures,
+        "vision_changes": log.vision_changes,
+        "nausea": log.nausea,
+        "motor_weakness": log.motor_weakness,
+        "cognitive_changes": log.cognitive_changes,
+        "fatigue": log.fatigue,
+        "severity_score": log.severity_score,
+        "contributions": log.contribution_breakdown(),
+        "weights": SYMPTOM_WEIGHTS,
+        "total_weight": TOTAL_SYMPTOM_WEIGHT,
+        "acute_flag": log.has_acute_flag(),
+        "patient_notes": log.patient_notes,
+    }
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED, summary="Log daily symptoms")
@@ -77,8 +109,65 @@ async def create_symptom_log(
     return {
         "log_id": log.id,
         "severity_score": log.severity_score,
+        "contributions": log.contribution_breakdown(),
+        "weights": SYMPTOM_WEIGHTS,
+        "total_weight": TOTAL_SYMPTOM_WEIGHT,
+        "acute_flag": log.has_acute_flag(),
         "escalation_triggered": alert is not None,
         "alert_id": alert.id if alert else None,
+        "log": _serialize_log(log),
+    }
+
+
+@router.patch("/{log_id}", summary="Update today's symptom log (owning patient only)")
+async def update_symptom_log(
+    log_id: int,
+    body: SymptomLogUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allow the owning patient to correct today's symptom log and recompute escalation."""
+    result = await db.execute(select(SymptomLog).where(SymptomLog.id == log_id))
+    log = result.scalar_one_or_none()
+    if log is None:
+        raise HTTPException(status_code=404, detail="Symptom log not found.")
+
+    patient_result = await db.execute(select(Patient).where(Patient.id == log.patient_id))
+    patient = patient_result.scalar_one_or_none()
+    if current_user.role.value != "patient" or patient is None or patient.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the owning patient can edit their symptom log.")
+
+    if log.log_date != date.today():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only today's symptom log can be edited. Older entries are preserved for clinical history.",
+        )
+
+    updates = body.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        setattr(log, field, value)
+
+    log.severity_score = log.computed_severity
+    await db.flush()
+
+    try:
+        from main import sio
+    except ImportError:
+        sio = None
+    alert = await check_symptom_escalation(db, log.patient_id, sio=sio)
+    await db.commit()
+    await db.refresh(log)
+
+    return {
+        "log_id": log.id,
+        "severity_score": log.severity_score,
+        "contributions": log.contribution_breakdown(),
+        "weights": SYMPTOM_WEIGHTS,
+        "total_weight": TOTAL_SYMPTOM_WEIGHT,
+        "acute_flag": log.has_acute_flag(),
+        "escalation_triggered": alert is not None,
+        "alert_id": alert.id if alert else None,
+        "log": _serialize_log(log),
     }
 
 
@@ -118,19 +207,4 @@ async def get_symptom_history(
     )
     logs = result.scalars().all()
 
-    return [
-        {
-            "id": log.id,
-            "log_date": log.log_date.isoformat(),
-            "headache": log.headache,
-            "seizures": log.seizures,
-            "vision_changes": log.vision_changes,
-            "nausea": log.nausea,
-            "motor_weakness": log.motor_weakness,
-            "cognitive_changes": log.cognitive_changes,
-            "fatigue": log.fatigue,
-            "severity_score": log.severity_score,
-            "patient_notes": log.patient_notes,
-        }
-        for log in logs
-    ]
+    return [_serialize_log(log) for log in logs]

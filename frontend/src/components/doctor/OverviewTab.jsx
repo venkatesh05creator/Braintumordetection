@@ -1,20 +1,10 @@
 import React from 'react';
-import { Activity, Brain, Users, AlertTriangle, Calendar, X } from 'lucide-react';
-import { SYMPTOMS, getSymptomLevelText } from '../../constants/symptoms';
+import { Activity, Brain, Users, AlertTriangle, Calendar } from 'lucide-react';
 import { burdenOf, fmtBurden, fmtPct, fmtSigned, fmtVol } from './formatters';
-import {
-  LineChart as RechartsLineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
-} from 'recharts';
-
-// Clickable dot — selects that day's full log.
-const SymptomDot = ({ cx, cy, r, payload, onSelect, selected }) => (
-  <circle
-    cx={cx} cy={cy} r={(r || 4) + (selected ? 2 : 0)}
-    fill="#ef4444" stroke={selected ? '#fff' : 'none'} strokeWidth={selected ? 1.5 : 0}
-    style={{ cursor: 'pointer' }}
-    onClick={(e) => { e.stopPropagation(); if (payload) onSelect(payload); }}
-  />
-);
+import SymptomTrendChart from '../SymptomTrendChart';
+import SymptomBreakdownCard from '../SymptomBreakdownCard';
+import SymptomSparklineGrid from '../SymptomSparklineGrid';
+import SymptomMatrixTable from '../SymptomMatrixTable';
 
 export default function OverviewTab({ scans, symptoms, selectedLog, onSelectLog, calibrationFootnote, onTabChange, onSelectScan }) {
   const latestScan = scans[0] || null;
@@ -23,11 +13,8 @@ export default function OverviewTab({ scans, symptoms, selectedLog, onSelectLog,
   const prevBurden = burdenOf(prevScan);
   const burdenDelta = latestBurden != null && prevBurden != null ? latestBurden - prevBurden : null;
 
-  const chartData = symptoms.map(s => ({
-    ...s,
-    name: new Date(s.log_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    severity: s.severity_score,
-  }));
+  const selectedLogIdx = selectedLog ? symptoms.findIndex((s) => s.id === selectedLog.id) : -1;
+  const selectedPrevLog = selectedLogIdx > 0 ? symptoms[selectedLogIdx - 1] : null;
 
   const metricsCards = [
     {
@@ -101,60 +88,31 @@ export default function OverviewTab({ scans, symptoms, selectedLog, onSelectLog,
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <div>
               <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>Symptom Tracker</span>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>DAILY LOGGED SEVERITY (0-100)</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>ACTUAL VALUES (0-10) &amp; WEIGHTED LOAD</div>
             </div>
             <Calendar size={16} style={{ color: 'var(--text-secondary)' }} />
           </div>
-          {chartData.length === 0 ? (
-            <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 10, padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-              No symptom logs for this patient yet - logged entries appear here.
-            </div>
-          ) : (
-            <>
-              <ResponsiveContainer width="100%" height={180}>
-                <RechartsLineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#94a3b8' }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 9, fill: '#94a3b8' }} />
-                  <Tooltip contentStyle={{ background: '#121620', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 8 }} />
-                  <Line type="monotone" dataKey="severity" stroke="#ef4444" strokeWidth={2} name="Logged Severity"
-                    dot={(dotProps) => <SymptomDot {...dotProps} selected={selectedLog?.id === dotProps.payload?.id} onSelect={onSelectLog} />} />
-                </RechartsLineChart>
-              </ResponsiveContainer>
-              <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', marginTop: 4 }}>Click a point to see that day's full symptom breakdown.</div>
-            </>
-          )}
+          <SymptomTrendChart
+            logs={symptoms}
+            selectedLog={selectedLog}
+            onSelectLog={onSelectLog}
+            height={210}
+            lineColor="#ef4444"
+            defaultMode="raw"
+          />
           {selectedLog && (
-            <div style={{ marginTop: '0.75rem', border: '1px solid rgba(0,229,200,0.18)', background: 'rgba(0,229,200,0.04)', borderRadius: 12, padding: '0.9rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>
-                  {new Date(selectedLog.log_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-                  <span style={{ marginLeft: '0.5rem', color: 'var(--accent-red)', fontWeight: 700 }}>{selectedLog.severity_score}/100</span>
-                </div>
-                <button onClick={() => onSelectLog(null)} className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', width: 'auto' }} title="Close detail"><X size={13} /></button>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.4rem 0.9rem' }}>
-                {SYMPTOMS.map(({ key, label, color }) => {
-                  const value = selectedLog[key] ?? 0;
-                  return (
-                    <div key={key} style={{ fontSize: '0.72rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                        <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-                        <span style={{ fontWeight: 700, color }}>{value} · {getSymptomLevelText(value)}</span>
-                      </div>
-                      <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.06)', marginTop: 3 }}>
-                        <div style={{ width: `${value * 10}%`, height: '100%', borderRadius: 2, background: color }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div style={{ marginTop: '0.6rem', fontSize: '0.74rem', color: 'var(--text-secondary)', borderTop: '1px dashed var(--border-subtle)', paddingTop: '0.5rem' }}>
-                <strong style={{ color: 'var(--text-muted)' }}>Patient notes:</strong>{' '}
-                {selectedLog.patient_notes || <em style={{ color: 'var(--text-muted)' }}>No notes for this day.</em>}
-              </div>
-            </div>
+            <SymptomBreakdownCard
+              log={selectedLog}
+              prevLog={selectedPrevLog}
+              onClose={() => onSelectLog(null)}
+            />
           )}
+          <SymptomSparklineGrid logs={symptoms} />
+          <SymptomMatrixTable
+            logs={symptoms}
+            selectedLog={selectedLog}
+            onSelectLog={onSelectLog}
+          />
           <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '0.6rem', lineHeight: 1.5 }}>
             No fixed threshold line: escalation is triggered by a sustained ≥20% rise in severity over 3 consecutive days, not an absolute score.
           </p>
