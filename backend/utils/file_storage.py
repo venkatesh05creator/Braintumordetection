@@ -216,6 +216,62 @@ async def validate_is_brain_mri(image_bytes: bytes) -> tuple[bool, str]:
         return _validate_locally_is_brain_mri(image_bytes)
 
 
+ALLOWED_DOCUMENT_MIME_TYPES = {
+    "application/pdf": ".pdf",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+
+
+async def validate_document(file: UploadFile) -> tuple[bytes, str]:
+    """Validate an uploaded medical document (PDF, JPEG, PNG, WebP) up to MAX_UPLOAD_SIZE_MB."""
+    content_type = (file.content_type or "").lower().strip()
+    if content_type not in ALLOWED_DOCUMENT_MIME_TYPES:
+        raise ValueError(
+            "Unsupported file type. Allowed formats: PDF, JPG, PNG, WebP."
+        )
+    data = await file.read()
+    if len(data) == 0:
+        raise ValueError("Uploaded file is empty.")
+    if len(data) > MAX_SIZE_BYTES:
+        raise ValueError(
+            f"File too large ({len(data) // (1024 * 1024)} MB). "
+            f"Maximum allowed: {settings.MAX_UPLOAD_SIZE_MB} MB."
+        )
+    return data, content_type
+
+
+async def upload_document(
+    data: bytes,
+    mime_type: str,
+    original_filename: str = "document",
+    folder: str = "patient_documents",
+) -> str:
+    """Upload a patient medical document to Cloudinary or local /uploads fallback."""
+    ext = ALLOWED_DOCUMENT_MIME_TYPES.get(mime_type, "")
+    if _cloudinary_configured:
+        try:
+            import cloudinary.uploader
+
+            result = cloudinary.uploader.upload(
+                io.BytesIO(data),
+                folder=f"brain_tumor/{folder}",
+                public_id=str(uuid.uuid4()),
+                resource_type="auto",
+                overwrite=True,
+            )
+            return result["secure_url"]
+        except Exception as exc:
+            logger.warning("Cloudinary document upload failed, falling back to local disk: %s", exc)
+
+    dest_dir = LOCAL_UPLOAD_DIR / folder
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = f"{uuid.uuid4().hex}{ext}"
+    (dest_dir / safe_name).write_bytes(data)
+    return f"/uploads/{folder}/{safe_name}"
+
+
 def _validate_locally_is_brain_mri(image_bytes: bytes) -> tuple[bool, str]:
     """
     OpenCV heuristic gate — rejects photos, CT slices and blank captures

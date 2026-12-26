@@ -168,6 +168,11 @@ async def init_db() -> None:
 
             # Structured medical history columns on patients table
             for col in [
+                "blood_group VARCHAR(10)",
+                "emergency_contact_name VARCHAR(255)",
+                "emergency_contact_phone VARCHAR(30)",
+                "condition_summary TEXT",
+                "known_conditions TEXT",
                 "allergies TEXT",
                 "current_medications TEXT",
                 "past_medical_history TEXT",
@@ -181,6 +186,11 @@ async def init_db() -> None:
         # Safe additive migrations for PostgreSQL / Supabase
         async with engine.begin() as conn:
             for col in [
+                "blood_group VARCHAR(10)",
+                "emergency_contact_name VARCHAR(255)",
+                "emergency_contact_phone VARCHAR(30)",
+                "condition_summary TEXT",
+                "known_conditions TEXT",
                 "allergies TEXT",
                 "current_medications TEXT",
                 "past_medical_history TEXT",

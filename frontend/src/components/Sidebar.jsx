@@ -20,6 +20,7 @@ const patientNav = [
   { to: '/patient/scan', icon: <Upload size={17} />, label: 'Upload MRI Scan' },
   { to: '/patient/reports', icon: <FileText size={17} />, label: 'My Reports' },
   { to: '/patient/symptoms', icon: <Activity size={17} />, label: 'Symptom Tracker' },
+  { to: '/patient/history', icon: <FileText size={17} />, label: 'Health History' },
   { to: '/patient/appointments', icon: <Calendar size={17} />, label: 'Appointments' },
   { to: '/patient/doctors', icon: <Users size={17} />, label: 'Care Team' },
   { to: '/patient/chatbot', icon: <Brain size={17} />, label: 'AI Assistant' },

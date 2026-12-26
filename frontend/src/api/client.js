@@ -126,7 +126,18 @@ export const patientsAPI = {
   listDirectory: () => apiClient.get('/patients/directory'),
   get: (patientId) => apiClient.get(`/patients/${patientId}`),
   getHistory: (patientId) => apiClient.get(`/patients/${patientId}/history`),
+  updateSelfHistory: (patientId, data) => apiClient.patch(`/patients/${patientId}/self-history`, data),
   update: (patientId, data) => apiClient.patch(`/patients/${patientId}`, data),
+  listMedications: (patientId) => apiClient.get(`/patients/${patientId}/medications`),
+  addMedication: (patientId, data) => apiClient.post(`/patients/${patientId}/medications`, data),
+  updateMedication: (patientId, medId, data) => apiClient.patch(`/patients/${patientId}/medications/${medId}`, data),
+  deleteMedication: (patientId, medId) => apiClient.delete(`/patients/${patientId}/medications/${medId}`),
+  listDocuments: (patientId) => apiClient.get(`/patients/${patientId}/documents`),
+  uploadDocument: (patientId, formData) =>
+    apiClient.post(`/patients/${patientId}/documents`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  deleteDocument: (patientId, docId) => apiClient.delete(`/patients/${patientId}/documents/${docId}`),
   listDoctors: () => apiClient.get('/patients/doctors'),
   sendRequest: (doctorIdOrPayload) => {
     if (typeof doctorIdOrPayload === 'object' && doctorIdOrPayload !== null) {

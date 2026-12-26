@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,8 @@ from models import (
     Appointment,
     ConnectionRequest,
     Patient,
+    PatientDocument,
+    PatientMedication,
     Report,
     Scan,
     SymptomLog,
@@ -24,23 +26,133 @@ from models import (
 from models.patient import RiskLevel
 from utils.auth_deps import get_current_user, require_doctor
 from utils.emailer import fire_and_forget, send_connection_accepted, send_connection_invitation, send_connection_request
+from utils.file_storage import upload_document, validate_document
 
 router = APIRouter()
 
 
 class PatientUpdate(BaseModel):
     doctor_id: Optional[int] = None
+    full_name: Optional[str] = None
     date_of_birth: Optional[date] = None
     phone: Optional[str] = None
     medical_id: Optional[str] = None
+    blood_group: Optional[str] = None
+    emergency_contact_name: Optional[str] = None
+    emergency_contact_phone: Optional[str] = None
     tumor_type: Optional[str] = None
     tumor_stage: Optional[str] = None
     risk_level: Optional[RiskLevel] = None
     clinical_notes: Optional[str] = None
+    condition_summary: Optional[str] = None
+    known_conditions: Optional[str] = None
     allergies: Optional[str] = None
     current_medications: Optional[str] = None
     past_medical_history: Optional[str] = None
     family_history: Optional[str] = None
+
+
+class PatientSelfHistoryUpdate(BaseModel):
+    full_name: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    phone: Optional[str] = None
+    blood_group: Optional[str] = None
+    emergency_contact_name: Optional[str] = None
+    emergency_contact_phone: Optional[str] = None
+    condition_summary: Optional[str] = None
+    known_conditions: Optional[str] = None
+    allergies: Optional[str] = None
+    current_medications: Optional[str] = None
+    past_medical_history: Optional[str] = None
+    family_history: Optional[str] = None
+
+
+class MedicationCreate(BaseModel):
+    name: str
+    dosage: Optional[str] = None
+    frequency: Optional[str] = None
+    route: Optional[str] = None
+    status: str = "active"  # active | stopped | completed
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    prescribed_for: Optional[str] = None
+    stopped_reason: Optional[str] = None
+    prescriber_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class MedicationUpdate(BaseModel):
+    name: Optional[str] = None
+    dosage: Optional[str] = None
+    frequency: Optional[str] = None
+    route: Optional[str] = None
+    status: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    prescribed_for: Optional[str] = None
+    stopped_reason: Optional[str] = None
+    prescriber_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+VALID_MED_STATUSES = {"active", "stopped", "completed"}
+VALID_DOC_CATEGORIES = {"prescription", "lab_report", "discharge_summary", "prior_report", "other"}
+
+
+def _serialize_med(m: PatientMedication) -> dict:
+    return {
+        "id": m.id,
+        "patient_id": m.patient_id,
+        "name": m.name,
+        "dosage": m.dosage,
+        "frequency": m.frequency,
+        "route": m.route,
+        "status": m.status,
+        "start_date": m.start_date.isoformat() if m.start_date else None,
+        "end_date": m.end_date.isoformat() if m.end_date else None,
+        "prescribed_for": m.prescribed_for,
+        "stopped_reason": m.stopped_reason,
+        "prescriber_name": m.prescriber_name,
+        "added_by_role": m.added_by_role,
+        "notes": m.notes,
+        "created_at": m.created_at.isoformat(),
+        "updated_at": m.updated_at.isoformat(),
+    }
+
+
+def _serialize_doc(d: PatientDocument) -> dict:
+    return {
+        "id": d.id,
+        "patient_id": d.patient_id,
+        "title": d.title,
+        "category": d.category,
+        "file_url": d.file_url,
+        "file_name": d.file_name,
+        "mime_type": d.mime_type,
+        "file_size_bytes": d.file_size_bytes,
+        "document_date": d.document_date.isoformat() if d.document_date else None,
+        "notes": d.notes,
+        "uploaded_by_role": d.uploaded_by_role,
+        "created_at": d.created_at.isoformat(),
+    }
+
+
+async def _get_authorized_patient(
+    db: AsyncSession, patient_id: int, current_user: User
+) -> Patient:
+    res = await db.execute(
+        select(Patient)
+        .options(selectinload(Patient.user))
+        .where(Patient.id == patient_id)
+    )
+    patient = res.scalar_one_or_none()
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Patient not found.")
+    if current_user.role == UserRole.PATIENT and patient.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied.")
+    if current_user.role == UserRole.DOCTOR and patient.doctor_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Patient not assigned to you.")
+    return patient
 
 
 @router.get("/", summary="List all patients (doctor view, risk-sorted)")
@@ -814,6 +926,43 @@ async def get_patient_history(
             "meta": al,
         })
 
+    meds_res = await db.execute(
+        select(PatientMedication)
+        .where(PatientMedication.patient_id == patient.id)
+        .order_by(PatientMedication.created_at.desc())
+    )
+    medication_items = [_serialize_med(m) for m in meds_res.scalars().all()]
+
+    docs_res = await db.execute(
+        select(PatientDocument)
+        .where(PatientDocument.patient_id == patient.id)
+        .order_by(PatientDocument.created_at.desc())
+    )
+    document_items = [_serialize_doc(d) for d in docs_res.scalars().all()]
+
+    for m in medication_items:
+        med_title = f"Medication: {m['name']} ({m['dosage']})" if m["dosage"] else f"Medication: {m['name']}"
+        timeline.append({
+            "record_type": "medication",
+            "id": m["id"],
+            "timestamp": m["updated_at"] or m["created_at"],
+            "title": med_title,
+            "summary": f"Status: {m['status'].title()} | {m['frequency'] or 'No frequency specified'} | Added by {m['added_by_role']}",
+            "severity": m["status"],
+            "meta": m,
+        })
+
+    for d in document_items:
+        timeline.append({
+            "record_type": "document",
+            "id": d["id"],
+            "timestamp": d["created_at"],
+            "title": f"Document: {d['title']}",
+            "summary": f"{d['category'].replace('_', ' ').title()} | Uploaded by {d['uploaded_by_role']}",
+            "severity": "info",
+            "meta": d,
+        })
+
     timeline.sort(key=lambda item: item["timestamp"] or "", reverse=True)
 
     return {
@@ -825,11 +974,16 @@ async def get_patient_history(
             "phone": patient.phone,
             "medical_id": patient.medical_id,
             "date_of_birth": patient.date_of_birth.isoformat() if patient.date_of_birth else None,
+            "blood_group": patient.blood_group,
+            "emergency_contact_name": patient.emergency_contact_name,
+            "emergency_contact_phone": patient.emergency_contact_phone,
             "doctor_id": patient.doctor_id,
             "tumor_type": patient.tumor_type,
             "tumor_stage": patient.tumor_stage,
             "risk_level": patient.risk_level,
             "clinical_notes": patient.clinical_notes,
+            "condition_summary": patient.condition_summary,
+            "known_conditions": patient.known_conditions,
             "allergies": patient.allergies,
             "current_medications": patient.current_medications,
             "past_medical_history": patient.past_medical_history,
@@ -843,6 +997,8 @@ async def get_patient_history(
             "symptom_logs": len(symptom_items),
             "appointments": len(appointment_items),
             "alerts": len(alert_items),
+            "medications": len(medication_items),
+            "documents": len(document_items),
         },
         "timeline": timeline,
         "scans": scan_items,
@@ -850,7 +1006,234 @@ async def get_patient_history(
         "symptoms": symptom_items,
         "appointments": appointment_items,
         "alerts": alert_items,
+        "medications": medication_items,
+        "documents": document_items,
     }
+
+
+@router.patch("/{patient_id}/self-history", summary="Update patient personal details, condition & history")
+async def update_patient_self_history(
+    patient_id: int,
+    body: PatientSelfHistoryUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allow owning patient or assigned doctor to update self-reported details & condition."""
+    patient = await _get_authorized_patient(db, patient_id, current_user)
+    updates = body.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        setattr(patient, field, value)
+    if "full_name" in updates and updates["full_name"] and patient.user:
+        patient.user.full_name = updates["full_name"]
+    await db.commit()
+    await db.refresh(patient)
+    return {
+        "message": "Health history updated successfully.",
+        "patient": {
+            "id": patient.id,
+            "full_name": patient.full_name,
+            "phone": patient.phone,
+            "date_of_birth": patient.date_of_birth.isoformat() if patient.date_of_birth else None,
+            "blood_group": patient.blood_group,
+            "emergency_contact_name": patient.emergency_contact_name,
+            "emergency_contact_phone": patient.emergency_contact_phone,
+            "condition_summary": patient.condition_summary,
+            "known_conditions": patient.known_conditions,
+            "allergies": patient.allergies,
+            "current_medications": patient.current_medications,
+            "past_medical_history": patient.past_medical_history,
+            "family_history": patient.family_history,
+        },
+    }
+
+
+@router.get("/{patient_id}/medications", summary="List active and previous medications")
+async def list_patient_medications(
+    patient_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    res = await db.execute(
+        select(PatientMedication)
+        .where(PatientMedication.patient_id == patient_id)
+        .order_by(PatientMedication.status.asc(), PatientMedication.created_at.desc())
+    )
+    return [_serialize_med(m) for m in res.scalars().all()]
+
+
+@router.post("/{patient_id}/medications", status_code=status.HTTP_201_CREATED, summary="Add a medication entry")
+async def create_patient_medication(
+    patient_id: int,
+    body: MedicationCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    med_status = (body.status or "active").lower().strip()
+    if med_status not in VALID_MED_STATUSES:
+        raise HTTPException(status_code=400, detail="Status must be 'active', 'stopped', or 'completed'.")
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    med = PatientMedication(
+        patient_id=patient_id,
+        name=body.name.strip(),
+        dosage=body.dosage,
+        frequency=body.frequency,
+        route=body.route,
+        status=med_status,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        prescribed_for=body.prescribed_for,
+        stopped_reason=body.stopped_reason,
+        prescriber_name=body.prescriber_name,
+        added_by_role=role_val,
+        notes=body.notes,
+    )
+    db.add(med)
+    await db.commit()
+    await db.refresh(med)
+    return _serialize_med(med)
+
+
+@router.patch("/{patient_id}/medications/{med_id}", summary="Update a medication entry")
+async def update_patient_medication(
+    patient_id: int,
+    med_id: int,
+    body: MedicationUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    res = await db.execute(
+        select(PatientMedication).where(
+            and_(PatientMedication.id == med_id, PatientMedication.patient_id == patient_id)
+        )
+    )
+    med = res.scalar_one_or_none()
+    if med is None:
+        raise HTTPException(status_code=404, detail="Medication not found.")
+    updates = body.model_dump(exclude_unset=True)
+    if "status" in updates and updates["status"] is not None:
+        st = updates["status"].lower().strip()
+        if st not in VALID_MED_STATUSES:
+            raise HTTPException(status_code=400, detail="Status must be 'active', 'stopped', or 'completed'.")
+        updates["status"] = st
+    for field, value in updates.items():
+        setattr(med, field, value)
+    await db.commit()
+    await db.refresh(med)
+    return _serialize_med(med)
+
+
+@router.delete("/{patient_id}/medications/{med_id}", summary="Delete a medication entry")
+async def delete_patient_medication(
+    patient_id: int,
+    med_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    res = await db.execute(
+        select(PatientMedication).where(
+            and_(PatientMedication.id == med_id, PatientMedication.patient_id == patient_id)
+        )
+    )
+    med = res.scalar_one_or_none()
+    if med is None:
+        raise HTTPException(status_code=404, detail="Medication not found.")
+    await db.delete(med)
+    await db.commit()
+    return {"message": "Medication deleted."}
+
+
+@router.get("/{patient_id}/documents", summary="List uploaded patient medical documents")
+async def list_patient_documents(
+    patient_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    res = await db.execute(
+        select(PatientDocument)
+        .where(PatientDocument.patient_id == patient_id)
+        .order_by(PatientDocument.created_at.desc())
+    )
+    return [_serialize_doc(d) for d in res.scalars().all()]
+
+
+@router.post("/{patient_id}/documents", status_code=status.HTTP_201_CREATED, summary="Upload a medical document or prescription")
+async def upload_patient_document(
+    patient_id: int,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str = Form("prescription"),
+    document_date: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    cat = (category or "other").lower().strip()
+    if cat not in VALID_DOC_CATEGORIES:
+        cat = "other"
+
+    try:
+        data, mime_type = await validate_document(file)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    file_url = await upload_document(
+        data=data,
+        mime_type=mime_type,
+        original_filename=file.filename or "document",
+        folder="patient_documents",
+    )
+
+    parsed_date = None
+    if document_date:
+        try:
+            parsed_date = date.fromisoformat(document_date)
+        except ValueError:
+            parsed_date = None
+
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    doc = PatientDocument(
+        patient_id=patient_id,
+        title=title.strip() or (file.filename or "Medical Document"),
+        category=cat,
+        file_url=file_url,
+        file_name=file.filename,
+        mime_type=mime_type,
+        file_size_bytes=len(data),
+        document_date=parsed_date,
+        notes=notes,
+        uploaded_by_role=role_val,
+    )
+    db.add(doc)
+    await db.commit()
+    await db.refresh(doc)
+    return _serialize_doc(doc)
+
+
+@router.delete("/{patient_id}/documents/{doc_id}", summary="Delete an uploaded patient document")
+async def delete_patient_document(
+    patient_id: int,
+    doc_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_authorized_patient(db, patient_id, current_user)
+    res = await db.execute(
+        select(PatientDocument).where(
+            and_(PatientDocument.id == doc_id, PatientDocument.patient_id == patient_id)
+        )
+    )
+    doc = res.scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    await db.delete(doc)
+    await db.commit()
+    return {"message": "Document deleted."}
 
 
 @router.get("/{patient_id}", summary="Get a patient's full profile")
@@ -888,11 +1271,16 @@ async def get_patient(
         "phone": patient.phone,
         "medical_id": patient.medical_id,
         "date_of_birth": patient.date_of_birth.isoformat() if patient.date_of_birth else None,
+        "blood_group": patient.blood_group,
+        "emergency_contact_name": patient.emergency_contact_name,
+        "emergency_contact_phone": patient.emergency_contact_phone,
         "doctor_id": patient.doctor_id,
         "tumor_type": patient.tumor_type,
         "tumor_stage": patient.tumor_stage,
         "risk_level": patient.risk_level,
         "clinical_notes": patient.clinical_notes,
+        "condition_summary": patient.condition_summary,
+        "known_conditions": patient.known_conditions,
         "allergies": patient.allergies,
         "current_medications": patient.current_medications,
         "past_medical_history": patient.past_medical_history,

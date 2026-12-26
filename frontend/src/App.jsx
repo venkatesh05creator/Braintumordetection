@@ -20,6 +20,7 @@ const MyReports = lazy(() => import('./pages/patient/MyReports'));
 const SymptomTracker = lazy(() => import('./pages/patient/SymptomTracker'));
 const AIAssistant = lazy(() => import('./pages/patient/AIAssistant'));
 const MyDoctors = lazy(() => import('./pages/patient/MyDoctors'));
+const MyHealthHistory = lazy(() => import('./pages/patient/MyHealthHistory'));
 
 // Doctor Pages
 const DoctorDashboard = lazy(() => import('./pages/doctor/Dashboard'));
@@ -166,6 +167,11 @@ export default function App() {
           <Route path="/patient/doctors" element={
             <RequireAuth role="patient">
               <AppLayout><MyDoctors /></AppLayout>
+            </RequireAuth>
+          } />
+          <Route path="/patient/history" element={
+            <RequireAuth role="patient">
+              <AppLayout><MyHealthHistory /></AppLayout>
             </RequireAuth>
           } />
 

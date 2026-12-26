@@ -9,6 +9,8 @@ from .alert import Alert
 from .connection_request import ConnectionRequest
 from .audit_log import AuditLog
 from .appointment import Appointment
+from .medication import PatientMedication
+from .patient_document import PatientDocument
 
 __all__ = [
     "User", "UserRole",
@@ -21,4 +23,6 @@ __all__ = [
     "ConnectionRequest",
     "AuditLog",
     "Appointment",
+    "PatientMedication",
+    "PatientDocument",
 ]

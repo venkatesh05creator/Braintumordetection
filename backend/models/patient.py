@@ -15,6 +15,8 @@ from database import Base
 
 if TYPE_CHECKING:
     from .alert import Alert
+    from .medication import PatientMedication
+    from .patient_document import PatientDocument
     from .report import Report
     from .scan import Scan
     from .symptom_log import SymptomLog
@@ -43,11 +45,14 @@ class Patient(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
-    # Demographics
+    # Demographics & Emergency
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     medical_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    blood_group: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    emergency_contact_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    emergency_contact_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
 
     # Clinical
     tumor_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -56,6 +61,8 @@ class Patient(Base):
         Enum(RiskLevel), default=RiskLevel.UNKNOWN, nullable=False
     )
     clinical_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    condition_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    known_conditions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     allergies: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     current_medications: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     past_medical_history: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -86,6 +93,12 @@ class Patient(Base):
     )
     alerts: Mapped[list["Alert"]] = relationship(
         "Alert", back_populates="patient", cascade="all, delete-orphan"
+    )
+    medications: Mapped[list["PatientMedication"]] = relationship(
+        "PatientMedication", back_populates="patient", cascade="all, delete-orphan"
+    )
+    documents: Mapped[list["PatientDocument"]] = relationship(
+        "PatientDocument", back_populates="patient", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:

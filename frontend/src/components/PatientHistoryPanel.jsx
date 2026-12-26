@@ -13,6 +13,7 @@ import {
   Loader2,
   Mail,
   Phone,
+  Pill,
   Save,
   Search,
   ShieldAlert,
@@ -20,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { patientsAPI, reportsAPI } from '../api/client';
+import MedicationsSection from './MedicationsSection';
+import PatientDocumentsSection from './PatientDocumentsSection';
 
 const RISK_BADGE_MAP = {
   critical: 'badge-critical',
@@ -35,12 +38,16 @@ const TYPE_META = {
   symptom: { label: 'Symptoms', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.14)', Icon: Activity },
   appointment: { label: 'Appointment', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.14)', Icon: Calendar },
   alert: { label: 'Alert', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.14)', Icon: AlertTriangle },
+  medication: { label: 'Medication', color: '#0ea5e9', bg: 'rgba(14, 165, 233, 0.14)', Icon: Pill },
+  document: { label: 'Document', color: '#14b8a6', bg: 'rgba(20, 184, 166, 0.14)', Icon: FileText },
 };
 
 const FILTERS = [
   { id: 'all', label: 'All Records' },
   { id: 'scan', label: 'MRI Scans' },
   { id: 'report', label: 'Reports' },
+  { id: 'medication', label: 'Medications' },
+  { id: 'document', label: 'Documents' },
   { id: 'symptom', label: 'Symptoms' },
   { id: 'appointment', label: 'Appointments' },
   { id: 'alert', label: 'Alerts' },
@@ -77,9 +84,14 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
     phone: '',
     medical_id: '',
     date_of_birth: '',
+    blood_group: '',
+    emergency_contact_name: '',
+    emergency_contact_phone: '',
     tumor_type: '',
     tumor_stage: '',
     risk_level: 'unknown',
+    condition_summary: '',
+    known_conditions: '',
     allergies: '',
     current_medications: '',
     past_medical_history: '',
@@ -98,9 +110,14 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
         phone: p.phone || '',
         medical_id: p.medical_id || '',
         date_of_birth: p.date_of_birth || '',
+        blood_group: p.blood_group || '',
+        emergency_contact_name: p.emergency_contact_name || '',
+        emergency_contact_phone: p.emergency_contact_phone || '',
         tumor_type: p.tumor_type || '',
         tumor_stage: p.tumor_stage || '',
         risk_level: p.risk_level || 'unknown',
+        condition_summary: p.condition_summary || '',
+        known_conditions: p.known_conditions || '',
         allergies: p.allergies || '',
         current_medications: p.current_medications || '',
         past_medical_history: p.past_medical_history || '',
@@ -126,9 +143,14 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
         phone: form.phone.trim() || null,
         medical_id: form.medical_id.trim() || null,
         date_of_birth: form.date_of_birth || null,
+        blood_group: form.blood_group.trim() || null,
+        emergency_contact_name: form.emergency_contact_name.trim() || null,
+        emergency_contact_phone: form.emergency_contact_phone.trim() || null,
         tumor_type: form.tumor_type.trim() || null,
         tumor_stage: form.tumor_stage.trim() || null,
         risk_level: form.risk_level || 'unknown',
+        condition_summary: form.condition_summary.trim() || null,
+        known_conditions: form.known_conditions.trim() || null,
         allergies: form.allergies.trim() || null,
         current_medications: form.current_medications.trim() || null,
         past_medical_history: form.past_medical_history.trim() || null,
@@ -253,6 +275,10 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
                   </span>
                 )}
                 <span>DOB: {patient.date_of_birth || 'Not provided'}</span>
+                <span>Blood Group: {patient.blood_group || 'Not set'}</span>
+                {patient.emergency_contact_name && (
+                  <span>Emergency: {patient.emergency_contact_name}{patient.emergency_contact_phone ? ` (${patient.emergency_contact_phone})` : ''}</span>
+                )}
                 <span>Tumor: {patient.tumor_type || 'Not analyzed'}{patient.tumor_stage ? ` (${patient.tumor_stage})` : ''}</span>
               </div>
             </div>
@@ -337,6 +363,18 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
                 <input type="date" className="form-input" value={form.date_of_birth} onChange={(e) => setForm({ ...form, date_of_birth: e.target.value })} />
               </div>
               <div>
+                <label className="form-label">Blood Group</label>
+                <input className="form-input" value={form.blood_group} onChange={(e) => setForm({ ...form, blood_group: e.target.value })} placeholder="e.g. O+" />
+              </div>
+              <div>
+                <label className="form-label">Emergency Contact Name</label>
+                <input className="form-input" value={form.emergency_contact_name} onChange={(e) => setForm({ ...form, emergency_contact_name: e.target.value })} />
+              </div>
+              <div>
+                <label className="form-label">Emergency Contact Phone</label>
+                <input className="form-input" value={form.emergency_contact_phone} onChange={(e) => setForm({ ...form, emergency_contact_phone: e.target.value })} />
+              </div>
+              <div>
                 <label className="form-label">Risk Level</label>
                 <select className="form-input" value={form.risk_level} onChange={(e) => setForm({ ...form, risk_level: e.target.value })}>
                   <option value="unknown">Unknown</option>
@@ -357,6 +395,14 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
+              <div>
+                <label className="form-label">Condition Summary</label>
+                <textarea className="form-input" rows={2} value={form.condition_summary} onChange={(e) => setForm({ ...form, condition_summary: e.target.value })} placeholder="Patient condition summary" />
+              </div>
+              <div>
+                <label className="form-label">Other Known Conditions</label>
+                <textarea className="form-input" rows={2} value={form.known_conditions} onChange={(e) => setForm({ ...form, known_conditions: e.target.value })} placeholder="Diabetes, hypertension, epilepsy..." />
+              </div>
               <div>
                 <label className="form-label">Allergies</label>
                 <textarea className="form-input" rows={2} value={form.allergies} onChange={(e) => setForm({ ...form, allergies: e.target.value })} placeholder="Drug or contrast allergies (e.g. Gadolinium, Penicillin)" />
@@ -386,7 +432,9 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
             {[
               { label: 'Allergies', value: patient.allergies, warn: Boolean(patient.allergies) },
-              { label: 'Current Medications', value: patient.current_medications },
+              { label: 'Condition Summary (Patient)', value: patient.condition_summary },
+              { label: 'Other Known Conditions', value: patient.known_conditions },
+              { label: 'Quick Medication Notes', value: patient.current_medications },
               { label: 'Past Medical / Surgical History', value: patient.past_medical_history },
               { label: 'Family History', value: patient.family_history },
             ].map((field) => (
@@ -410,6 +458,18 @@ export default function PatientHistoryPanel({ patientId, onJumpToScan, onPatient
       </div>
 
       {/* Unified Chronological Timeline */}
+      <MedicationsSection
+        patientId={patientId}
+        initialMedications={data?.medications || []}
+        onChanged={() => loadHistory()}
+      />
+
+      <PatientDocumentsSection
+        patientId={patientId}
+        initialDocuments={data?.documents || []}
+        onChanged={() => loadHistory()}
+      />
+
       <div className="glass-card" style={{ padding: '1.25rem 1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
